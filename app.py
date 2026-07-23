@@ -47,24 +47,27 @@ def call_proc(proc_name, args):
 
 def format_seat(coach_type, seat_num):
     if seat_num <= 0: return "WL"
-    if "Chair" in coach_type:
-        prefix = "C"
-        spc = 70
-    elif "3AC" in coach_type:
-        prefix = "B"
-        spc = 72
-    elif "2AC" in coach_type:
-        prefix = "A"
-        spc = 72
-    elif "Tatkal" in coach_type:
-        prefix = "TQ"
-        spc = 72
-    else:
-        prefix = "S"
-        spc = 72
-    coach_idx = ((seat_num - 1) // spc) + 1
+    
+    is_chair_car = any(x in coach_type for x in ['Chair', 'Exec'])
+    spc = 70 if is_chair_car else 72
+    coach_idx = (seat_num - 1) // spc
     coach_seat_num = ((seat_num - 1) % spc) + 1
-    return f"{prefix}{coach_idx}-{coach_seat_num} ({coach_type})"
+    
+    if is_chair_car:
+        prefix = "C"
+        rel_idx = coach_idx + 1
+    else:
+        if coach_idx < 10:
+            prefix = "S"
+            rel_idx = coach_idx + 1
+        elif coach_idx < 15:
+            prefix = "B"
+            rel_idx = coach_idx - 9
+        else:
+            prefix = "A"
+            rel_idx = coach_idx - 14
+            
+    return f"{prefix}{rel_idx}-{coach_seat_num} ({coach_type})"
 
 # --- Background Simulator ---
 # Simulator disabled by user request
@@ -85,12 +88,24 @@ st.set_page_config(
 # --- Global CSS Injection ---
 st.markdown("""
 <style>
-/* Import Inter and Outfit Fonts */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap');
+/* Import Inter, Outfit, and Material Symbols Fonts */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0&display=swap');
 
-/* Apply typography */
-html, body, [class*="css"], [role="class"], p, span, div, button, input, select, textarea {
+/* Apply typography — exclude material-symbols spans so the sidebar toggle icon renders */
+html, body, [class*="css"], [role="class"], p, div, button, input, select, textarea {
     font-family: 'Inter', sans-serif !important;
+}
+
+/* Ensure the Material Symbols icon on the sidebar toggle renders correctly */
+.material-symbols-rounded,
+[data-testid="collapsedControl"] span,
+[data-testid="stSidebarCollapsedControl"] span,
+button[data-testid="baseButton-header"] span {
+    font-family: 'Material Symbols Rounded' !important;
+    font-size: 24px !important;
+    color: #0B1F3A !important;
+    -webkit-font-feature-settings: 'liga' !important;
+    font-feature-settings: 'liga' !important;
 }
 
 /* Background layout */
@@ -98,10 +113,9 @@ html, body, [class*="css"], [role="class"], p, span, div, button, input, select,
     background-color: #F5F7FA !important;
 }
 
-/* Hide standard Streamlit header and footer */
+/* Hide standard Streamlit footer and main menu */
 #MainMenu {visibility: hidden;}
 footer {visibility: hidden;}
-header {visibility: hidden;}
 .block-container {
     padding-top: 1rem !important;
     padding-bottom: 2rem !important;
@@ -137,17 +151,9 @@ header {visibility: hidden;}
     color: white !important;
 }
 
-/* Hide all top-level Streamlit controls */
-header[data-testid="stHeader"], 
-[data-testid="collapsedControl"], 
-[data-testid="stToolbar"],
-[data-testid="stDecoration"],
-.stDeployButton,
-div[data-testid="stSidebarCollapsedControl"] {
+/* Hide specific top-level Streamlit controls but keep sidebar toggle */
+.stDeployButton, [data-testid="stToolbar"], [data-testid="stDecoration"] {
     display: none !important;
-    visibility: hidden !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
 }
 
 /* Style active navigation button */
@@ -641,17 +647,49 @@ div.stButton > button[kind="primary"]:hover {
     box-shadow: 0 0 0 1px #1565C0 !important;
 }
 
-/* Aggressively force dark text on white backgrounds for all dropdown/selectbox menus */
-div[role="listbox"], div[role="listbox"] ul, div[role="listbox"] li, .stSelectbox div[data-baseweb="popover"], .stSelectbox div[data-baseweb="popover"] ul, .stSelectbox div[data-baseweb="popover"] li {
+/* Ensure inside buttons (like + / - and eye icon) are visible on white input */
+.stTextInput button, .stNumberInput button {
+    background-color: transparent !important;
+    color: #475569 !important;
+}
+.stTextInput button svg, .stNumberInput button svg,
+.stNumberInput [data-testid="stNumberInputStepUp"] svg,
+.stNumberInput [data-testid="stNumberInputStepDown"] svg {
+    fill: #475569 !important;
+    stroke: #475569 !important;
+    color: #475569 !important;
+}
+
+/* Aggressively force dark text on white backgrounds for ALL dropdown/selectbox menus */
+div[data-baseweb="select"],
+div[data-baseweb="select"] > div {
+    background-color: #FFFFFF !important;
+    color: #1E1E1E !important;
+    border-color: #CBD5E1 !important;
+}
+div[data-baseweb="select"] span,
+div[data-baseweb="select"] input {
+    color: #1E1E1E !important;
+}
+div[data-baseweb="select"] svg {
+    fill: #475569 !important;
+}
+div[data-baseweb="popover"],
+div[data-baseweb="popover"] ul,
+div[data-baseweb="popover"] ul[role="listbox"],
+div[data-baseweb="popover"] li,
+div[data-baseweb="popover"] li[role="option"] {
     background-color: #FFFFFF !important;
     color: #1E1E1E !important;
 }
-div[role="listbox"] *, div[data-baseweb="select"] *, div[data-baseweb="popover"] * {
+div[data-baseweb="popover"] li[role="option"]:hover,
+div[data-baseweb="popover"] li[aria-selected="true"] {
+    background-color: #E8F0FE !important;
     color: #1E1E1E !important;
 }
-
-#MainMenu {visibility: hidden !important;}
-footer {visibility: hidden !important;}
+div[data-baseweb="popover"] * {
+    color: #1E1E1E !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -1004,7 +1042,7 @@ elif choice == "Book Ticket":
     else:
         if 'booking_step' not in st.session_state:
             st.session_state['booking_step'] = 1
-            st.session_state['blocked_res_id'] = None
+            st.session_state['blocked_res_ids'] = []
             st.session_state['tatkal_suggested'] = False
             
         step = st.session_state['booking_step']
@@ -1030,22 +1068,22 @@ elif choice == "Book Ticket":
             <div class="step-indicator-line {line_class1}"></div>
             <div class="step-indicator-node {step_class2}">
                 <div class="step-indicator-num">2</div>
-                <div class="step-indicator-text">Passenger Details</div>
+                <div class="step-indicator-text">Verify Profile</div>
             </div>
             <div class="step-indicator-line {line_class2}"></div>
             <div class="step-indicator-node {step_class3}">
                 <div class="step-indicator-num">3</div>
-                <div class="step-indicator-text">Seat Config</div>
+                <div class="step-indicator-text">Preferences</div>
             </div>
             <div class="step-indicator-line {line_class3}"></div>
             <div class="step-indicator-node {step_class4}">
                 <div class="step-indicator-num">4</div>
-                <div class="step-indicator-text">Payment Check</div>
+                <div class="step-indicator-text">Payment</div>
             </div>
             <div class="step-indicator-line {line_class4}"></div>
             <div class="step-indicator-node {step_class5}">
                 <div class="step-indicator-num">5</div>
-                <div class="step-indicator-text">Confirmation</div>
+                <div class="step-indicator-text">E-Ticket</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
