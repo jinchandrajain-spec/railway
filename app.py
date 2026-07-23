@@ -7,6 +7,7 @@ import time
 import random
 import plotly.express as px
 import plotly.graph_objects as go
+import streamlit.components.v1 as components
 
 # --- Database Configurations ---
 HOST = "localhost"
@@ -68,6 +69,107 @@ def format_seat(coach_type, seat_num):
             rel_idx = coach_idx - 14
             
     return f"{prefix}{rel_idx}-{coach_seat_num} ({coach_type})"
+
+# --- Railway Announcement System ---
+def queue_announcement(event_type, details=""):
+    """Queue a railway station announcement for playback on next render."""
+    messages = {
+        "login": "Welcome to Bharat Express. Login successful. We wish you a pleasant experience.",
+        "booking": f"Attention please. Your ticket has been successfully booked. {details}We wish you a pleasant journey.",
+        "cancellation": "Attention please. Your ticket has been cancelled successfully. The refund process has been initiated.",
+        "train_added": f"Attention please. A new train, {details}, has been added to the Bharat Express Railway System.",
+        "search": "Train search completed. Available trains are displayed on your screen.",
+    }
+    icons = {"login": "\U0001f44b", "booking": "\U0001f3ab", "cancellation": "\u274c", "train_added": "\U0001f686", "search": "\U0001f50d"}
+    titles = {"login": "Welcome Aboard", "booking": "Booking Confirmed", "cancellation": "Ticket Cancelled", "train_added": "Fleet Updated", "search": "Search Complete"}
+    colors = {"login": "#1565C0", "booking": "#2E7D32", "cancellation": "#D32F2F", "train_added": "#1565C0", "search": "#FF8F00"}
+    st.session_state['pending_announcement'] = {
+        'text': messages.get(event_type, "Attention please."),
+        'icon': icons.get(event_type, "\U0001f514"),
+        'title': titles.get(event_type, "Announcement"),
+        'color': colors.get(event_type, "#1565C0"),
+    }
+
+def render_pending_announcement():
+    """Check for queued announcements and render toast + audio."""
+    if not st.session_state.get('pending_announcement'):
+        return
+    ann = st.session_state.pop('pending_announcement')
+    is_muted = st.session_state.get('audio_muted', False)
+    volume = st.session_state.get('audio_volume', 70) / 100.0
+    safe_text = ann['text'].replace("'", "\\'").replace('"', '\\"')
+
+    # Render CSS-animated toast notification (always shown, even if muted)
+    st.markdown(f"""
+    <div style="position:fixed; top:20px; right:20px; z-index:999999;
+        background:white; border-radius:14px; padding:16px 20px;
+        box-shadow:0 8px 30px rgba(0,0,0,0.15); display:flex; align-items:center; gap:14px;
+        max-width:440px; border-left:5px solid {ann['color']};
+        animation: toast-slide-in 0.5s ease-out, toast-fade-out 0.6s ease-in 7s forwards;">
+        <div style="font-size:28px;">{ann['icon']}</div>
+        <div style="flex:1;">
+            <div style="font-weight:700; font-size:14px; color:#0B1F3A; font-family:'Outfit',sans-serif;">{ann['title']}</div>
+            <div style="font-size:12px; color:#64748B; margin-top:3px; line-height:1.4;">{ann['text']}</div>
+        </div>
+        <div style="font-size:20px; animation: pulse-speaker 0.6s infinite;">\U0001f50a</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if is_muted:
+        return
+
+    # Inject audio via invisible component (chime + speech synthesis)
+    components.html(f"""
+    <script>
+    (function() {{
+        var vol = {volume};
+        var ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume();
+
+        function playChime() {{
+            return new Promise(function(resolve) {{
+                var notes = [880, 660];
+                var i = 0;
+                function playNote() {{
+                    if (i >= notes.length) {{ resolve(); return; }}
+                    var osc = ctx.createOscillator();
+                    var gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = notes[i];
+                    gain.gain.value = vol * 0.3;
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    var t = ctx.currentTime;
+                    osc.start(t);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+                    osc.stop(t + 0.7);
+                    i++;
+                    setTimeout(playNote, 380);
+                }}
+                playNote();
+            }});
+        }}
+
+        function speak(text) {{
+            return new Promise(function(resolve) {{
+                var synth = window.parent.speechSynthesis || window.speechSynthesis;
+                if (!synth) {{ resolve(); return; }}
+                synth.cancel();
+                var u = new SpeechSynthesisUtterance(text);
+                u.rate = 0.88; u.pitch = 1.0; u.volume = vol; u.lang = 'en-IN';
+                u.onend = resolve; u.onerror = resolve;
+                synth.speak(u);
+            }});
+        }}
+
+        playChime().then(function() {{
+            return new Promise(function(r) {{ setTimeout(r, 450); }});
+        }}).then(function() {{
+            return speak("{safe_text}");
+        }});
+    }})();
+    </script>
+    """, height=0)
 
 # --- Background Simulator ---
 # Simulator disabled by user request
@@ -632,6 +734,21 @@ div.stButton > button[kind="primary"]:hover {
     border-color: #0D47A1 !important;
     transform: translateY(-1px);
 }
+
+/* Railway Announcement Toast Animations */
+@keyframes toast-slide-in {
+    from { transform: translateX(120%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes toast-fade-out {
+    from { opacity: 1; transform: translateX(0); }
+    to { opacity: 0; transform: translateX(40px); visibility: hidden; }
+}
+@keyframes pulse-speaker {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.25); opacity: 0.7; }
+}
+
 /* Explicit Light Theme Overrides for Text Readability */
 .stTextInput label, .stNumberInput label, .stSelectbox label {
     color: #1E1E1E !important;
@@ -706,6 +823,12 @@ if 'active_tab' not in st.session_state:
     st.session_state['active_tab'] = 'Dashboard'
 if 'selected_seat' not in st.session_state:
     st.session_state['selected_seat'] = None
+if 'pending_announcement' not in st.session_state:
+    st.session_state['pending_announcement'] = None
+if 'audio_muted' not in st.session_state:
+    st.session_state['audio_muted'] = False
+if 'audio_volume' not in st.session_state:
+    st.session_state['audio_volume'] = 70
 
 # Constants
 STATIONS = ["Mumbai", "Surat", "Vadodara", "Kota", "New Delhi", "Ratnagiri", "Madgaon", "Mangaluru", "Kozhikode", "Thiruvananthapuram", "Gandhinagar", "Pune", "Karmali"]
@@ -787,6 +910,9 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
+# --- Render any pending railway announcements ---
+render_pending_announcement()
+
 # Helper for active styling of selected seat
 if st.session_state.get('selected_seat'):
     sel_num = st.session_state['selected_seat']
@@ -823,6 +949,7 @@ if choice == "Login/Register":
                         st.session_state['passenger_id'] = p_res[0]['PassengerID']
                 st.success("Successfully logged in!")
                 st.session_state['active_tab'] = 'Dashboard'
+                queue_announcement('login')
                 st.rerun()
             else:
                 st.error("Invalid credentials. Please verify your details.")
@@ -967,6 +1094,7 @@ elif choice == "Dashboard":
                 try:
                     call_proc('AddTrain', (t_name, t_number, t_src, t_dest, t_dept.strftime('%H:%M:%S'), t_arr.strftime('%H:%M:%S'), t_seats))
                     st.success(f"Train {t_name} successfully added to the system!")
+                    queue_announcement('train_added', t_name)
                     st.rerun()
                 except Exception as e:
                     st.error(f"Error executing command: {e}")
@@ -1312,6 +1440,7 @@ elif choice == "Book Ticket":
                         if all_success:
                             st.success("Payment authorized! Your tickets are confirmed.")
                             st.session_state['booking_step'] = 5
+                            queue_announcement('booking', f'PNR number is now available. ')
                             st.rerun()
                         else:
                             st.error(f"Transaction failed or partially failed (Unlock timeout).")
@@ -1461,6 +1590,7 @@ elif choice == "My Bookings":
                     try:
                         call_proc('CancelTicket', (r['ReservationID'],))
                         st.success(f"Ticket {pnr} successfully cancelled!")
+                        queue_announcement('cancellation')
                         st.rerun()
                     except Exception as e:
                         st.error(f"Cancellation error: {e}")
@@ -1752,4 +1882,14 @@ elif choice == "Settings":
     st.info("System configuration options and preferences are currently locked at default settings.")
     theme = st.selectbox("Preferred Styling Mode Theme", ["Light (Bharat Default)", "Dark (Developer Mode)", "System default"])
     notifications = st.checkbox("Enable Real-time SMS and Email Ticket Alerts", value=True)
+    
+    st.markdown("---")
+    st.markdown("### Railway Announcement Audio")
+    st.session_state['audio_muted'] = st.checkbox("Mute all announcements", value=st.session_state.get('audio_muted', False))
+    st.session_state['audio_volume'] = st.slider("Announcement Volume", min_value=0, max_value=100, value=st.session_state.get('audio_volume', 70), format="%d%%")
+    if not st.session_state['audio_muted']:
+        st.caption(f"Volume set to {st.session_state['audio_volume']}%. Announcements play a railway chime followed by a spoken message.")
+    else:
+        st.caption("All announcements are currently muted.")
+    
     st.write("Settings auto-saved successfully.")
